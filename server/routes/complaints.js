@@ -41,6 +41,32 @@ function createNotification(db, { userId, complaintId, type, title, message }) {
   ).run(userId, complaintId || null, type, title, message);
 }
 
+function scanUploadedFiles(files) {
+  const scanned = [];
+  try {
+    for (const f of files || []) {
+      const scan = validateAndScanUploadedFile(f.path, f.mimetype);
+      scanned.push({ ...f, sha256: scan.sha256 });
+    }
+    return scanned;
+  } catch (err) {
+    for (const f of files || []) {
+      if (fs.existsSync(f.path)) fs.unlinkSync(f.path);
+    }
+    throw err;
+  }
+}
+
+function persistScannedDocuments(db, complaintId, scannedFiles) {
+  if (!scannedFiles.length) return;
+  const insDoc = db.prepare(
+    'INSERT INTO complaint_documents (complaint_id, original_name, stored_name, mime_type, size_bytes, sha256_hash, storage_zone) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  for (const f of scannedFiles) {
+    insDoc.run(complaintId, sanitizeFilename(f.originalname), f.filename, f.mimetype, f.size, f.sha256, 'private');
+  }
+}
+
 router.get('/dashboard/summary', (_req, res) => {
   const db = getDb();
   const counts = db
@@ -259,16 +285,10 @@ router.post('/', optionalAuth, upload.array('documents', 3), (req, res) => {
     return res.status(400).json({ error: 'Title, description, and district are required' });
   }
 
-  const scannedFiles = [];
+  let scannedFiles = [];
   try {
-    for (const f of req.files || []) {
-      const scan = validateAndScanUploadedFile(f.path, f.mimetype);
-      scannedFiles.push({ ...f, sha256: scan.sha256 });
-    }
+    scannedFiles = scanUploadedFiles(req.files);
   } catch (err) {
-    for (const f of req.files || []) {
-      if (fs.existsSync(f.path)) fs.unlinkSync(f.path);
-    }
     return res.status(400).json({ error: err.message });
   }
 
@@ -345,15 +365,7 @@ router.post('/', optionalAuth, upload.array('documents', 3), (req, res) => {
     );
 
   const complaintId = Number(result.lastInsertRowid);
-
-  if (scannedFiles.length) {
-    const insDoc = db.prepare(
-      'INSERT INTO complaint_documents (complaint_id, original_name, stored_name, mime_type, size_bytes, sha256_hash, storage_zone) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    for (const f of scannedFiles) {
-      insDoc.run(complaintId, sanitizeFilename(f.originalname), f.filename, f.mimetype, f.size, f.sha256, 'private');
-    }
-  }
+  persistScannedDocuments(db, complaintId, scannedFiles);
 
   db.prepare(
     'INSERT INTO complaint_history (complaint_id, stage, status, actor_id, actor_role, note, is_public) VALUES (?, ?, ?, ?, ?, ?, 1)'
@@ -404,25 +416,14 @@ router.post('/:id/evidence', authenticate, upload.array('documents', 3), (req, r
   }
   if (!req.files?.length) return res.status(400).json({ error: 'At least one document is required' });
 
-  const scannedFiles = [];
+  let scannedFiles = [];
   try {
-    for (const f of req.files) {
-      const scan = validateAndScanUploadedFile(f.path, f.mimetype);
-      scannedFiles.push({ ...f, sha256: scan.sha256 });
-    }
+    scannedFiles = scanUploadedFiles(req.files);
   } catch (err) {
-    for (const f of req.files) {
-      if (fs.existsSync(f.path)) fs.unlinkSync(f.path);
-    }
     return res.status(400).json({ error: err.message });
   }
 
-  const insDoc = db.prepare(
-    'INSERT INTO complaint_documents (complaint_id, original_name, stored_name, mime_type, size_bytes, sha256_hash, storage_zone) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  );
-  for (const f of scannedFiles) {
-    insDoc.run(complaint.id, sanitizeFilename(f.originalname), f.filename, f.mimetype, f.size, f.sha256, 'private');
-  }
+  persistScannedDocuments(db, complaint.id, scannedFiles);
 
   db.prepare(
     'INSERT INTO complaint_history (complaint_id, stage, status, actor_id, actor_role, note, is_public) VALUES (?, ?, ?, ?, ?, ?, 1)'

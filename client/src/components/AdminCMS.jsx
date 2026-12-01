@@ -6,14 +6,20 @@ export default function AdminCMS({ onBannersUpdated }) {
   const [banners, setBanners] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
 
   const load = async () => {
-    const [bRes, aRes] = await Promise.all([
-      apiFetch('/cms/banners?all=true'),
-      apiFetch('/cms/audit-logs')
-    ]);
-    setBanners(bRes.banners || []);
-    setAuditLogs(aRes.logs || []);
+    setErr('');
+    try {
+      const [bRes, aRes] = await Promise.all([
+        apiFetch('/cms/banners?all=true'),
+        apiFetch('/cms/audit-logs')
+      ]);
+      setBanners(bRes.banners || []);
+      setAuditLogs(aRes.logs || []);
+    } catch (e) {
+      setErr(e.message || 'Failed to load CMS data');
+    }
   };
 
   useEffect(() => {
@@ -21,23 +27,29 @@ export default function AdminCMS({ onBannersUpdated }) {
   }, []);
 
   const updateBanner = async (b, file) => {
-    const fd = new FormData();
-    fd.append('title_en', b.title_en);
-    fd.append('title_hi', b.title_hi);
-    fd.append('message_en', b.message_en);
-    fd.append('message_hi', b.message_hi);
-    fd.append('is_active', b.is_active ? '1' : '0');
-    if (file) fd.append('image', file);
+    setErr('');
+    try {
+      const fd = new FormData();
+      fd.append('title_en', b.title_en);
+      fd.append('title_hi', b.title_hi);
+      fd.append('message_en', b.message_en);
+      fd.append('message_hi', b.message_hi);
+      fd.append('is_active', b.is_active ? '1' : '0');
+      if (file) fd.append('image', file);
 
-    await apiFetch(`/cms/banners/${b.slot_number}`, { method: 'PUT', body: fd });
-    setMsg(`Saved Banner Slot #${b.slot_number}`);
-    await load();
-    if (onBannersUpdated) onBannersUpdated();
+      await apiFetch(`/cms/banners/${b.slot_number}`, { method: 'PUT', body: fd });
+      setMsg(`Saved Banner Slot #${b.slot_number}`);
+      await load();
+      if (onBannersUpdated) onBannersUpdated();
+    } catch (e) {
+      setErr(e.message || 'Failed to update banner');
+    }
   };
 
   return (
     <div className="space-y-8">
       {msg && <div className="p-3 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm font-medium">{msg}</div>}
+      {err && <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium">{err}</div>}
 
       <section className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 space-y-4">
         <h3 className="text-xl font-bold text-purple-950">6-Slot Homepage Promotional Banner Manager</h3>
