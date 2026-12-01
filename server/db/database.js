@@ -320,6 +320,63 @@ export function runMigrations() {
           created_at TEXT DEFAULT (datetime('now'))
         );
       `
+    },
+    {
+      name: '003_smart_complaint_system',
+      sql: `
+        ALTER TABLE complaints ADD COLUMN citizen_name_enc TEXT;
+        ALTER TABLE complaints ADD COLUMN citizen_mobile_enc TEXT;
+        ALTER TABLE complaints ADD COLUMN citizen_email_enc TEXT;
+        ALTER TABLE complaints ADD COLUMN tehsil TEXT;
+        ALTER TABLE complaints ADD COLUMN village_ward TEXT;
+        ALTER TABLE complaints ADD COLUMN incident_date TEXT;
+        ALTER TABLE complaints ADD COLUMN geo_lat REAL;
+        ALTER TABLE complaints ADD COLUMN geo_lng REAL;
+        ALTER TABLE complaints ADD COLUMN workflow_stage TEXT DEFAULT 'submitted';
+        ALTER TABLE complaints ADD COLUMN sentiment TEXT DEFAULT 'neutral';
+        ALTER TABLE complaints ADD COLUMN ai_summary TEXT;
+        ALTER TABLE complaints ADD COLUMN ai_workflow TEXT;
+        ALTER TABLE complaints ADD COLUMN expected_resolution_at TEXT;
+        ALTER TABLE complaints ADD COLUMN is_escalated INTEGER DEFAULT 0;
+        ALTER TABLE complaints ADD COLUMN escalated_reason TEXT;
+        ALTER TABLE complaints ADD COLUMN action_taken TEXT;
+        ALTER TABLE complaints ADD COLUMN additional_info_requested TEXT;
+        ALTER TABLE complaints ADD COLUMN rating INTEGER;
+        ALTER TABLE complaints ADD COLUMN citizen_feedback TEXT;
+
+        CREATE TABLE IF NOT EXISTS complaint_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          complaint_id INTEGER NOT NULL REFERENCES complaints(id) ON DELETE CASCADE,
+          stage TEXT NOT NULL,
+          status TEXT NOT NULL,
+          actor_id INTEGER REFERENCES users(id),
+          actor_role TEXT DEFAULT 'system',
+          note TEXT,
+          is_public INTEGER DEFAULT 1,
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS notifications (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+          complaint_id INTEGER REFERENCES complaints(id) ON DELETE CASCADE,
+          type TEXT NOT NULL,
+          title TEXT NOT NULL,
+          message TEXT NOT NULL,
+          is_read INTEGER DEFAULT 0,
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS escalation_policies (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          priority TEXT NOT NULL UNIQUE CHECK(priority IN ('critical', 'high', 'medium', 'low')),
+          sla_hours INTEGER NOT NULL,
+          auto_escalate_after_hours INTEGER NOT NULL,
+          repeat_threshold INTEGER DEFAULT 3,
+          updated_by INTEGER REFERENCES users(id),
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+      `
     }
   ];
 

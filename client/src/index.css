@@ -4,5 +4,10 @@
   --mp-purple: #5b21b6;
   --mp-lavender: #ede9fe;
   --mp-green: #15803d;
-  --mp-orange: #ea580c;
+  --mp-orange: #c2410c;
+}
+
+*:focus-visible {
+  outline: 2px solid #c2410c;
+  outline-offset: 2px;
 }

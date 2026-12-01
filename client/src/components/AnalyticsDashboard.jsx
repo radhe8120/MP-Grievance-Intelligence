@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend,
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Legend,
   ComposedChart, Area, Line, CartesianGrid
 } from 'recharts';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { apiFetch } from '../api.js';
 import {
   Info, AlertTriangle, Activity, CheckCircle2, Flame, Layers, RefreshCw, MapPin,
@@ -41,7 +42,7 @@ const MP_COORDS = {
   Seoni: [22.0869, 79.5435]
 };
 
-const COLORS = ['#6d28d9', '#15803d', '#ea580c', '#0284c7', '#db2777', '#ca8a04'];
+const COLORS = ['#6d28d9', '#15803d', '#c2410c', '#0369a1', '#be185d', '#a16207'];
 
 export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeader = false }) {
   const [data, setData] = useState(null);
@@ -59,6 +60,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
   const [compareB, setCompareB] = useState('Indore');
   const [mapLayer, setMapLayer] = useState('all'); // 'all' | 'repeat' | 'emergency'
   const [selectedDistrictStats, setSelectedDistrictStats] = useState(null);
+  const [mapVisible, setMapVisible] = useState(false);
 
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
@@ -97,9 +99,29 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
     loadAnalytics();
   }, [district, departmentId, statusFilter, days]);
 
-  // Clean Leaflet Map Setup & Teardown
+  // Lazy-mount Leaflet map only when scrolled near the map viewport to reduce TBT/network work on initial load
   useEffect(() => {
-    if (!data || !mapRef.current) return;
+    if (!mapRef.current || mapVisible) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setMapVisible(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setMapVisible(true);
+          obs.disconnect();
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    obs.observe(mapRef.current);
+    return () => obs.disconnect();
+  }, [data, mapVisible]);
+
+  // Clean Leaflet Map Setup & Marker Sync
+  useEffect(() => {
+    if (!data || !mapRef.current || !mapVisible) return;
 
     if (!mapInstance.current) {
       mapInstance.current = L.map(mapRef.current, { scrollWheelZoom: false }).setView([23.4733, 77.9479], 6);
@@ -109,7 +131,6 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
     }
 
     const map = mapInstance.current;
-    // Force layout recalculation in case container became visible after initial render
     setTimeout(() => map.invalidateSize(), 150);
 
     map.eachLayer((layer) => {
@@ -130,7 +151,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
         mapLayer === 'emergency' || d.emergency_count > 0
           ? '#dc2626'
           : d.repeat_count > 0
-          ? '#ea580c'
+          ? '#c2410c'
           : '#5b21b6';
       const fillColor =
         mapLayer === 'emergency' || d.emergency_count > 0
@@ -159,9 +180,8 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
 
       marker.on('click', () => setSelectedDistrictStats(d));
     });
-  }, [data, mapLayer]);
+  }, [data, mapLayer, mapVisible]);
 
-  // Destroy map cleanly on unmount so remounting never fails
   useEffect(() => {
     return () => {
       if (mapInstance.current) {
@@ -171,24 +191,10 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
     };
   }, []);
 
-  if (loading && !data) {
-    return (
-      <div className="space-y-4 animate-pulse">
-        <div className="h-16 bg-purple-100/70 rounded-2xl" />
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
-          {[...Array(6)].map((_, i) => (
-            <div key={i} className="h-24 bg-slate-200/70 rounded-2xl" />
-          ))}
-        </div>
-        <div className="h-72 bg-slate-200/70 rounded-2xl" />
-      </div>
-    );
-  }
-
   if (error && !data) {
     return (
       <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
-        <AlertTriangle className="w-8 h-8 text-red-600 mx-auto" />
+        <AlertTriangle className="w-8 h-8 text-red-600 mx-auto" aria-hidden="true" />
         <p className="text-sm font-semibold text-red-900">Unable to load Dashboard &amp; Map Analytics</p>
         <p className="text-xs text-red-700">{error}</p>
         <button
@@ -196,7 +202,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
           onClick={loadAnalytics}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-700 text-white text-xs font-semibold hover:bg-red-800"
         >
-          <RefreshCw className="w-3.5 h-3.5" /> Retry
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Retry
         </button>
       </div>
     );
@@ -234,23 +240,23 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
               <h2 className="text-xl font-bold text-purple-950">
                 {lang === 'hi' ? 'उन्नत शिकायत और मूल-कारण इंटेलिजेंस डैशबोर्ड' : 'Advanced Grievance & Root-Cause Intelligence Dashboard'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 {lang === 'hi'
                   ? 'वास्तविक डेटा, सिंथेटिक डेमो डेटा और AI पूर्वानुमान स्पष्ट रूप से अलग दिखाए गए हैं'
                   : 'Real-time Madhya Pradesh civic telemetry — Actual records, Synthetic Demo records, and AI predictions clearly distinguished'}
               </p>
             </div>
           ) : (
-            <div className="text-sm font-bold text-purple-950">
+            <h2 className="text-sm font-bold text-purple-950">
               {lang === 'hi' ? 'लाइव सार्वजनिक डैशबोर्ड और फ़िल्टर' : 'Live Public Telemetry & Intelligence Filters'}
-            </div>
+            </h2>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-purple-900 bg-purple-50 px-3 py-1.5 rounded-xl border border-purple-200">
-            <Info className="w-4 h-4 text-purple-700 shrink-0" />
+          <div className="flex flex-wrap items-center gap-2 text-xs text-purple-950 bg-purple-50 px-3 py-1.5 rounded-xl border border-purple-200">
+            <Info className="w-4 h-4 text-purple-700 shrink-0" aria-hidden="true" />
             <span>
-              Actual: <strong>{data.dataProvenance?.actualRecords || 0}</strong> | Synthetic Demo:{' '}
-              <strong>{data.dataProvenance?.syntheticDemoRecords || 0}</strong>
+              Actual: <strong>{data?.dataProvenance?.actualRecords ?? '—'}</strong> | Synthetic Demo:{' '}
+              <strong>{data?.dataProvenance?.syntheticDemoRecords ?? '—'}</strong>
             </span>
           </div>
         </div>
@@ -260,7 +266,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
             aria-label="Filter by District"
             value={district}
             onChange={(e) => setDistrict(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white text-slate-900"
           >
             <option value="">All MP Districts</option>
             {(taxonomy?.districts || Object.keys(MP_COORDS)).map((d) => (
@@ -272,7 +278,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
             aria-label="Filter by Department"
             value={departmentId}
             onChange={(e) => setDepartmentId(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white text-slate-900"
           >
             <option value="">All 11 Departments</option>
             {(taxonomy?.departments || []).map((d) => (
@@ -284,7 +290,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
             aria-label="Filter by Status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white text-slate-900"
           >
             <option value="">All Statuses</option>
             <option value="submitted">Submitted</option>
@@ -298,7 +304,7 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
             aria-label="Filter by Date Range"
             value={days}
             onChange={(e) => setDays(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white text-slate-900"
           >
             <option value="all">All Time</option>
             <option value="7">Last 7 Days</option>
@@ -308,47 +314,47 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
         </div>
       </div>
 
-      {/* 6 KPI Summary Cards */}
+      {/* 6 KPI Summary Cards (fixed height prevents CLS during data load) */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase flex items-center gap-1">
-            <Activity className="w-3.5 h-3.5 text-purple-600" /> Total Grievances
+        <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-sm min-h-[88px]">
+          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+            <Activity className="w-3.5 h-3.5 text-purple-700" aria-hidden="true" /> Total Grievances
           </div>
-          <div className="text-2xl font-bold text-purple-950 mt-1">{data.totals?.total || 0}</div>
+          <div className="text-2xl font-bold text-purple-950 mt-1">{loading && !data ? '—' : data?.totals?.total || 0}</div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-green-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> Resolution Rate
+        <div className="bg-white p-4 rounded-2xl border border-green-100 shadow-sm min-h-[88px]">
+          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+            <CheckCircle2 className="w-3.5 h-3.5 text-green-700" aria-hidden="true" /> Resolution Rate
           </div>
-          <div className="text-2xl font-bold text-green-700 mt-1">
-            {data.totals?.resolution_rate || 0}%
-            <span className="text-xs font-normal text-slate-500 ml-1">({data.totals?.resolved || 0})</span>
+          <div className="text-2xl font-bold text-green-800 mt-1">
+            {loading && !data ? '—' : `${data?.totals?.resolution_rate || 0}%`}
+            {data && <span className="text-xs font-normal text-slate-600 ml-1">({data.totals?.resolved || 0})</span>}
           </div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-orange-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-orange-600" /> Repeat / Reopened
+        <div className="bg-white p-4 rounded-2xl border border-orange-100 shadow-sm min-h-[88px]">
+          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+            <Flame className="w-3.5 h-3.5 text-orange-700" aria-hidden="true" /> Repeat / Reopened
           </div>
-          <div className="text-2xl font-bold text-orange-600 mt-1">{data.totals?.reopened || 0}</div>
+          <div className="text-2xl font-bold text-orange-700 mt-1">{loading && !data ? '—' : data?.totals?.reopened || 0}</div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-red-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5 text-red-600" /> Emergency Flagged
+        <div className="bg-white p-4 rounded-2xl border border-red-100 shadow-sm min-h-[88px]">
+          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-700" aria-hidden="true" /> Emergency Flagged
           </div>
-          <div className="text-2xl font-bold text-red-600 mt-1">{data.totals?.emergency || 0}</div>
+          <div className="text-2xl font-bold text-red-700 mt-1">{loading && !data ? '—' : data?.totals?.emergency || 0}</div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase flex items-center gap-1">
-            <BrainCircuit className="w-3.5 h-3.5 text-purple-700" /> Root-Cause Clusters
+        <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-sm min-h-[88px]">
+          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+            <BrainCircuit className="w-3.5 h-3.5 text-purple-700" aria-hidden="true" /> Root-Cause Clusters
           </div>
-          <div className="text-2xl font-bold text-purple-800 mt-1">{data.totals?.active_clusters || 0}</div>
+          <div className="text-2xl font-bold text-purple-900 mt-1">{loading && !data ? '—' : data?.totals?.active_clusters || 0}</div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-indigo-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" /> Avg AI Confidence
+        <div className="bg-white p-4 rounded-2xl border border-indigo-100 shadow-sm min-h-[88px]">
+          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-indigo-700" aria-hidden="true" /> Avg AI Confidence
           </div>
-          <div className="text-2xl font-bold text-indigo-800 mt-1">
-            {Math.round((data.totals?.avg_confidence || 0) * 100)}%
+          <div className="text-2xl font-bold text-indigo-900 mt-1">
+            {loading && !data ? '—' : `${Math.round((data?.totals?.avg_confidence || 0) * 100)}%`}
           </div>
         </div>
       </div>
@@ -357,41 +363,41 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h4 className="font-bold text-purple-950">Grievance Trend: Historical vs AI Projection</h4>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-medium">
+            <h3 className="font-bold text-purple-950">Grievance Trend: Historical vs AI Projection</h3>
+            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-900 font-medium">
               Dashed = AI Trend Baseline
             </span>
           </div>
-          <div className="h-72">
+          <div className="h-72" role="region" aria-label="Complaint volume trend chart">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={data.trends || []}>
+              <ComposedChart data={data?.trends || []}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="day" tick={{ fontSize: 11 }} />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
                 <Legend />
-                <Area type="monotone" dataKey="complaints" name="Actual Complaints" fill="#ede9fe" stroke="#6d28d9" strokeWidth={2} />
-                <Line type="monotone" dataKey="resolved" name="Resolved" stroke="#15803d" strokeWidth={2} />
-                <Bar dataKey="reopened" name="Reopened" fill="#ea580c" barSize={14} radius={[4, 4, 0, 0]} />
-                <Line type="monotone" dataKey="aiProjected" name="AI Projected Baseline" stroke="#0284c7" strokeDasharray="5 5" dot={false} />
+                <Area isAnimationActive={false} type="monotone" dataKey="complaints" name="Actual Complaints" fill="#ede9fe" stroke="#6d28d9" strokeWidth={2} />
+                <Line isAnimationActive={false} type="monotone" dataKey="resolved" name="Resolved" stroke="#15803d" strokeWidth={2} />
+                <Bar isAnimationActive={false} dataKey="reopened" name="Reopened" fill="#c2410c" barSize={14} radius={[4, 4, 0, 0]} />
+                <Line isAnimationActive={false} type="monotone" dataKey="aiProjected" name="AI Projected Baseline" stroke="#0369a1" strokeDasharray="5 5" dot={false} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm">
-          <h4 className="font-bold text-purple-950 mb-3">Department Comparison &amp; Repeat Issues</h4>
-          <div className="h-72">
+          <h3 className="font-bold text-purple-950 mb-3">Department Comparison &amp; Repeat Issues</h3>
+          <div className="h-72" role="region" aria-label="Department comparison chart">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(data.byDepartment || []).slice(0, 8)}>
+              <BarChart data={(data?.byDepartment || []).slice(0, 8)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="department" tick={{ fontSize: 10 }} interval={0} angle={-18} textAnchor="end" height={60} />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="count" name="Total" fill="#6d28d9" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="resolved_count" name="Resolved" fill="#15803d" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="repeat_count" name="Repeat/Reopened" fill="#ea580c" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="count" name="Total" fill="#6d28d9" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="resolved_count" name="Resolved" fill="#15803d" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="repeat_count" name="Repeat/Reopened" fill="#c2410c" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -401,37 +407,38 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
       {/* Category Breakdown + Status Distribution + District Comparison */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm">
-          <h4 className="font-bold text-purple-950 mb-3">Top Complaint Categories</h4>
-          <div className="h-64">
+          <h3 className="font-bold text-purple-950 mb-3">Top Complaint Categories</h3>
+          <div className="h-64" role="region" aria-label="Top complaint categories chart">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.byCategory || []} layout="vertical">
+              <BarChart data={data?.byCategory || []} layout="vertical">
                 <XAxis type="number" allowDecimals={false} />
                 <YAxis dataKey="category" type="category" width={125} tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="count" name="Complaints" fill="#7c3aed" radius={[0, 4, 4, 0]} />
+                <Bar isAnimationActive={false} dataKey="count" name="Complaints" fill="#6d28d9" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm">
-          <h4 className="font-bold text-purple-950 mb-3">Status &amp; Priority Mix</h4>
-          <div className="h-52">
+          <h3 className="font-bold text-purple-950 mb-3">Status &amp; Priority Mix</h3>
+          <div className="h-52" role="region" aria-label="Complaint status distribution chart">
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={data.byStatus || []} dataKey="count" nameKey="status" cx="50%" cy="50%" outerRadius={72} label>
-                  {(data.byStatus || []).map((_, idx) => (
+              <BarChart data={data?.byStatus || []} layout="vertical">
+                <XAxis type="number" allowDecimals={false} />
+                <YAxis dataKey="status" type="category" width={95} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Bar isAnimationActive={false} dataKey="count" name="Count" radius={[0, 4, 4, 0]}>
+                  {(data?.byStatus || []).map((_, idx) => (
                     <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
                   ))}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </PieChart>
+                </Bar>
+              </BarChart>
             </ResponsiveContainer>
           </div>
           <div className="flex flex-wrap gap-2 mt-2 justify-center">
-            {(data.byPriority || []).map((p) => (
-              <span key={p.priority} className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold uppercase">
+            {(data?.byPriority || []).map((p) => (
+              <span key={p.priority} className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 font-semibold uppercase">
                 {p.priority}: {p.count}
               </span>
             ))}
@@ -439,32 +446,40 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="font-bold text-purple-950 flex items-center gap-1.5">
-              <ArrowLeftRight className="w-4 h-4 text-purple-700" /> District Comparison
-            </h4>
-          </div>
+          <h3 className="font-bold text-purple-950 flex items-center gap-1.5">
+            <ArrowLeftRight className="w-4 h-4 text-purple-700" aria-hidden="true" /> District Comparison
+          </h3>
           <div className="grid grid-cols-2 gap-2">
-            <select value={compareA} onChange={(e) => setCompareA(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs">
+            <select
+              aria-label="Select first district to compare"
+              value={compareA}
+              onChange={(e) => setCompareA(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-900 bg-white"
+            >
               {(taxonomy?.districts || Object.keys(MP_COORDS)).map((d) => (
                 <option key={d} value={d}>{d}</option>
               ))}
             </select>
-            <select value={compareB} onChange={(e) => setCompareB(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs">
+            <select
+              aria-label="Select second district to compare"
+              value={compareB}
+              onChange={(e) => setCompareB(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-900 bg-white"
+            >
               {(taxonomy?.districts || Object.keys(MP_COORDS)).map((d) => (
                 <option key={d} value={d}>{d}</option>
               ))}
             </select>
           </div>
-          <div className="h-52">
+          <div className="h-52" role="region" aria-label="District comparison chart">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={comparisonChartData}>
                 <XAxis dataKey="metric" tick={{ fontSize: 11 }} />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey={compareA} fill="#6d28d9" radius={[4, 4, 0, 0]} />
-                <Bar dataKey={compareB} fill="#ea580c" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey={compareA} fill="#6d28d9" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey={compareB} fill="#c2410c" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -474,22 +489,22 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
       {/* Emerging Root-Cause Hotspots & Intervention Effectiveness */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-purple-100 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="font-bold text-purple-950">Repeat Complaint Hotspots &amp; Emerging Root-Cause Clusters</h4>
-            <span className="text-[11px] text-slate-500">AI Hypotheses clearly marked vs Confirmed Findings</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-purple-950">Repeat Complaint Hotspots &amp; Emerging Root-Cause Clusters</h3>
+            <span className="text-[11px] text-slate-600">AI Hypotheses clearly marked vs Confirmed Findings</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {(data.hotspots || []).map((h) => (
+            {(data?.hotspots || []).map((h) => (
               <div key={h.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-bold text-purple-800">{h.cluster_code}</span>
+                  <span className="font-mono text-[11px] font-bold text-purple-900">{h.cluster_code}</span>
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                       h.verification_status === 'confirmed'
-                        ? 'bg-green-100 text-green-800'
+                        ? 'bg-green-100 text-green-900'
                         : h.verification_status === 'under_investigation'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-amber-100 text-amber-800'
+                        ? 'bg-blue-100 text-blue-900'
+                        : 'bg-amber-100 text-amber-900'
                     }`}
                   >
                     {h.verification_status === 'confirmed'
@@ -500,11 +515,11 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
                   </span>
                 </div>
                 <div className="font-semibold text-sm text-slate-900">{lang === 'hi' ? h.title_hi : h.title_en}</div>
-                <div className="text-xs text-slate-600">
+                <div className="text-xs text-slate-700">
                   {h.district} • {h.department_name} • <strong>{h.complaint_count}</strong> complaints ({Math.round((h.reopened_rate || 0) * 100)}% reopened)
                 </div>
                 {h.is_synthetic === 1 && (
-                  <span className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-medium">
+                  <span className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 font-medium">
                     Synthetic Demo Pattern
                   </span>
                 )}
@@ -514,18 +529,18 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm space-y-3">
-          <h4 className="font-bold text-purple-950">Preventive Intervention Effectiveness</h4>
+          <h3 className="font-bold text-purple-950">Preventive Intervention Effectiveness</h3>
           <div className="space-y-3">
-            {(data.interventions || []).map((iv) => (
+            {(data?.interventions || []).map((iv) => (
               <div key={iv.id} className="p-3 rounded-xl border border-slate-200 space-y-1.5">
                 <div className="flex justify-between text-xs font-semibold text-slate-900">
                   <span>{iv.title}</span>
-                  <span className="text-green-700">{iv.effectiveness_score ? `${iv.effectiveness_score}%` : iv.status}</span>
+                  <span className="text-green-800">{iv.effectiveness_score ? `${iv.effectiveness_score}%` : iv.status}</span>
                 </div>
-                <div className="text-[11px] text-slate-500">{iv.district} • {iv.department_name}</div>
+                <div className="text-[11px] text-slate-600">{iv.district} • {iv.department_name}</div>
                 <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                   <div
-                    className="h-2 bg-gradient-to-r from-purple-600 to-green-600"
+                    className="h-2 bg-gradient-to-r from-purple-700 to-green-700"
                     style={{ width: `${Math.min(100, iv.effectiveness_score || 35)}%` }}
                   />
                 </div>
@@ -539,15 +554,15 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
       <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h4 className="font-bold text-purple-950 flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-purple-700" /> Madhya Pradesh Geographic Intelligence Map
-            </h4>
-            <p className="text-xs text-slate-500">
+            <h3 className="font-bold text-purple-950 flex items-center gap-2">
+              <MapPin className="w-5 h-5 text-purple-700" aria-hidden="true" /> Madhya Pradesh Geographic Intelligence Map
+            </h3>
+            <p className="text-xs text-slate-600">
               Aggregated district-level hotspots (citizen names, addresses, and personal coordinates are never exposed)
             </p>
           </div>
           <div className="flex items-center gap-1.5 bg-purple-50 p-1 rounded-xl border border-purple-100 text-xs font-semibold">
-            <Layers className="w-3.5 h-3.5 text-purple-700 ml-1.5" />
+            <Layers className="w-3.5 h-3.5 text-purple-700 ml-1.5" aria-hidden="true" />
             {[
               ['all', 'All Density'],
               ['repeat', 'Repeat Hotspots'],
@@ -557,8 +572,8 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
                 key={k}
                 type="button"
                 onClick={() => setMapLayer(k)}
-                className={`px-2.5 py-1 rounded-lg transition ${
-                  mapLayer === k ? 'bg-purple-700 text-white' : 'text-purple-900 hover:bg-purple-100'
+                className={`px-2.5 py-1.5 rounded-lg transition ${
+                  mapLayer === k ? 'bg-purple-800 text-white' : 'text-purple-950 hover:bg-purple-100'
                 }`}
               >
                 {label}
@@ -569,30 +584,36 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2">
-            <div ref={mapRef} className="h-80 sm:h-96 w-full rounded-xl overflow-hidden border border-slate-200 z-0 bg-purple-50" />
+            <div
+              ref={mapRef}
+              aria-label="Madhya Pradesh interactive district grievance map"
+              className="h-80 sm:h-96 w-full rounded-xl overflow-hidden border border-slate-200 z-0 bg-purple-50 flex items-center justify-center text-xs text-purple-800"
+            >
+              {!mapVisible && 'Scroll to load interactive Madhya Pradesh map...'}
+            </div>
           </div>
           <div className="space-y-3">
             <div className="p-4 rounded-xl bg-purple-50 border border-purple-200">
-              <div className="text-xs font-bold uppercase text-purple-800 mb-1">District Inspector</div>
+              <div className="text-xs font-bold uppercase text-purple-900 mb-1">District Inspector</div>
               {selectedDistrictStats ? (
                 <div className="space-y-1 text-sm">
                   <div className="text-lg font-bold text-purple-950">{selectedDistrictStats.district}</div>
                   <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
                     <div className="bg-white p-2 rounded-lg border border-purple-100">
-                      <span className="text-slate-500 block">Total</span>
-                      <strong className="text-base text-purple-900">{selectedDistrictStats.count}</strong>
+                      <span className="text-slate-600 block">Total</span>
+                      <strong className="text-base text-purple-950">{selectedDistrictStats.count}</strong>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-green-100">
-                      <span className="text-slate-500 block">Resolved</span>
-                      <strong className="text-base text-green-700">{selectedDistrictStats.resolved_count || 0}</strong>
+                      <span className="text-slate-600 block">Resolved</span>
+                      <strong className="text-base text-green-800">{selectedDistrictStats.resolved_count || 0}</strong>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-orange-100">
-                      <span className="text-slate-500 block">Repeat/Reopened</span>
-                      <strong className="text-base text-orange-600">{selectedDistrictStats.repeat_count || 0}</strong>
+                      <span className="text-slate-600 block">Repeat/Reopened</span>
+                      <strong className="text-base text-orange-700">{selectedDistrictStats.repeat_count || 0}</strong>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-red-100">
-                      <span className="text-slate-500 block">Emergency</span>
-                      <strong className="text-base text-red-600">{selectedDistrictStats.emergency_count || 0}</strong>
+                      <span className="text-slate-600 block">Emergency</span>
+                      <strong className="text-base text-red-700">{selectedDistrictStats.emergency_count || 0}</strong>
                     </div>
                   </div>
                 </div>
@@ -602,14 +623,14 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
             </div>
 
             <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
-              {(data.byDistrict || []).map((d) => (
+              {(data?.byDistrict || []).map((d) => (
                 <button
                   key={d.district}
                   type="button"
                   onClick={() => setSelectedDistrictStats(d)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${
                     selectedDistrictStats?.district === d.district
-                      ? 'bg-purple-700 text-white border-purple-700'
+                      ? 'bg-purple-800 text-white border-purple-800'
                       : 'bg-white hover:bg-purple-50 border-slate-200 text-slate-800'
                   }`}
                 >

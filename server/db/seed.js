@@ -267,6 +267,42 @@ export const TAXONOMY = [
         ]
       }
     ]
+  },
+  {
+    code: 'CORRUPTION_MISCONDUCT',
+    name_en: 'Corruption and Misconduct',
+    name_hi: 'भ्रष्टाचार एवं कदाचार निवारण',
+    sla_hours: 48,
+    categories: [
+      {
+        code: 'VIGILANCE_ETHICS',
+        name_en: 'Bribery, Misconduct & Vigilance',
+        name_hi: 'रिश्वतखोरी एवं सतर्कता शिकायत',
+        is_emergency: 0,
+        subcategories: [
+          { code: 'BRIBERY_MISCONDUCT', name_en: 'Bribery or illegal demand', name_hi: 'रिश्वत या अवैध मांग' },
+          { code: 'STAFF_MISBEHAVIOR', name_en: 'Official misconduct / negligence', name_hi: 'अधिकारी कदाचार / लापरवाही' }
+        ]
+      }
+    ]
+  },
+  {
+    code: 'OTHER_GOV_SERVICES',
+    name_en: 'Other Government Services',
+    name_hi: 'अन्य शासकीय सेवाएं',
+    sla_hours: 72,
+    categories: [
+      {
+        code: 'GENERAL_SERVICES',
+        name_en: 'Certificates & Citizen Services',
+        name_hi: 'प्रमाण पत्र एवं नागरिक सेवाएं',
+        is_emergency: 0,
+        subcategories: [
+          { code: 'CERTIFICATE_DELAY', name_en: 'Certificate / document issuance delay', name_hi: 'प्रमाण पत्र जारी करने में देरी' },
+          { code: 'OTHER_GRIEVANCE', name_en: 'Other public service grievance', name_hi: 'अन्य लोक सेवा शिकायत' }
+        ]
+      }
+    ]
   }
 ];
 
@@ -284,38 +320,37 @@ export function seedDatabase() {
     insertUser.run('Dr. Rajesh Kulkarni (Admin)', 'admin@mp.gov.in', '9826000003', bcrypt.hashSync('Admin@123', 10), 'admin', 'Bhopal');
   }
 
-  // 2. Seed Departments, Categories, Subcategories
-  const deptCount = db.prepare('SELECT COUNT(*) as c FROM departments').get().c;
-  if (deptCount === 0) {
-    const insDept = db.prepare('INSERT INTO departments (code, name_en, name_hi, sla_hours) VALUES (?, ?, ?, ?)');
-    const insCat = db.prepare(
-      'INSERT INTO categories (department_id, code, name_en, name_hi, is_emergency, emergency_guidance_en, emergency_guidance_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    );
-    const insSub = db.prepare(
-      'INSERT INTO subcategories (category_id, code, name_en, name_hi, is_emergency, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
-    );
+  // 2. Seed Departments, Categories, Subcategories idempotently
+  const insDept = db.prepare('INSERT OR IGNORE INTO departments (code, name_en, name_hi, sla_hours) VALUES (?, ?, ?, ?)');
+  const getDept = db.prepare('SELECT id FROM departments WHERE code = ?');
+  const insCat = db.prepare(
+    'INSERT OR IGNORE INTO categories (department_id, code, name_en, name_hi, is_emergency, emergency_guidance_en, emergency_guidance_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  );
+  const getCat = db.prepare('SELECT id FROM categories WHERE code = ?');
+  const insSub = db.prepare(
+    'INSERT OR IGNORE INTO subcategories (category_id, code, name_en, name_hi, is_emergency, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+  );
 
-    TAXONOMY.forEach((dept) => {
-      const dRes = insDept.run(dept.code, dept.name_en, dept.name_hi, dept.sla_hours);
-      const deptId = Number(dRes.lastInsertRowid);
-      dept.categories.forEach((cat, cIdx) => {
-        const cRes = insCat.run(
-          deptId,
-          cat.code,
-          cat.name_en,
-          cat.name_hi,
-          cat.is_emergency || 0,
-          cat.emergency_guidance_en || null,
-          cat.emergency_guidance_hi || null,
-          cIdx + 1
-        );
-        const catId = Number(cRes.lastInsertRowid);
-        cat.subcategories.forEach((sub, sIdx) => {
-          insSub.run(catId, sub.code, sub.name_en, sub.name_hi, sub.is_emergency || 0, sIdx + 1);
-        });
+  TAXONOMY.forEach((dept) => {
+    insDept.run(dept.code, dept.name_en, dept.name_hi, dept.sla_hours);
+    const deptId = getDept.get(dept.code).id;
+    dept.categories.forEach((cat, cIdx) => {
+      insCat.run(
+        deptId,
+        cat.code,
+        cat.name_en,
+        cat.name_hi,
+        cat.is_emergency || 0,
+        cat.emergency_guidance_en || null,
+        cat.emergency_guidance_hi || null,
+        cIdx + 1
+      );
+      const catId = getCat.get(cat.code).id;
+      cat.subcategories.forEach((sub, sIdx) => {
+        insSub.run(catId, sub.code, sub.name_en, sub.name_hi, sub.is_emergency || 0, sIdx + 1);
       });
     });
-  }
+  });
 
   // 3. Seed 6 Promotional Banners
   const bannerCount = db.prepare('SELECT COUNT(*) as c FROM promotional_banners').get().c;
@@ -502,5 +537,28 @@ export function seedDatabase() {
       'Load balancing and feeder upgrade completed for Sector B.',
       eIds.dId, 'Indore', officerId, 'completed', 91.0, officerId
     );
+  }
+
+  // 6. Seed Default Configurable Escalation Policies
+  const policyCount = db.prepare('SELECT COUNT(*) as c FROM escalation_policies').get().c;
+  if (policyCount === 0) {
+    const insPol = db.prepare('INSERT INTO escalation_policies (priority, sla_hours, auto_escalate_after_hours, repeat_threshold) VALUES (?, ?, ?, ?)');
+    insPol.run('critical', 12, 6, 2);
+    insPol.run('high', 24, 18, 3);
+    insPol.run('medium', 72, 48, 4);
+    insPol.run('low', 120, 96, 5);
+  }
+
+  // 7. Seed Initial Complaint History for existing complaints lacking timeline entries
+  const histCount = db.prepare('SELECT COUNT(*) as c FROM complaint_history').get().c;
+  if (histCount === 0) {
+    const existingComps = db.prepare('SELECT id, status, created_at FROM complaints').all();
+    const insHist = db.prepare('INSERT INTO complaint_history (complaint_id, stage, status, actor_role, note, is_public, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)');
+    for (const c of existingComps) {
+      insHist.run(c.id, 'submitted', 'submitted', 'citizen', 'Complaint registered and AI triage completed.', c.created_at);
+      if (c.status !== 'submitted') {
+        insHist.run(c.id, c.status === 'resolved' ? 'resolution_submitted' : 'under_investigation', c.status, 'officer', `Current stage: ${c.status}`, c.created_at);
+      }
+    }
   }
 }
