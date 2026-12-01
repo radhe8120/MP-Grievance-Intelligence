@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+:root {
+  --mp-purple: #5b21b6;
+  --mp-lavender: #ede9fe;
+  --mp-green: #15803d;
+  --mp-orange: #ea580c;
+}
