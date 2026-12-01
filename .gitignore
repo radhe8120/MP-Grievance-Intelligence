@@ -1,5 +1,7 @@
 node_modules/
+dist/
 client/dist/
+*.sqlite*
 server/db/*.sqlite*
 server/uploads/
 .env
