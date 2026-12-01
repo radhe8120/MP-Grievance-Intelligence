@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch, getToken, setToken } from './api.js';
+import { apiFetch, getToken, setTokens } from './api.js';
 import BannerCarousel from './components/BannerCarousel.jsx';
 import ComplaintWizard from './components/ComplaintWizard.jsx';
 import AnalyticsDashboard from './components/AnalyticsDashboard.jsx';
 import OfficerDashboard from './components/OfficerDashboard.jsx';
 import AdminCMS from './components/AdminCMS.jsx';
+import SecurityDashboard from './components/SecurityDashboard.jsx';
 import {
   Shield, BarChart3, FileText, Settings, LogIn, LogOut, Languages, Search,
-  Megaphone, PhoneCall, HelpCircle, Clock, Sun, Moon, ChevronDown, ChevronUp, AlertCircle
+  Megaphone, PhoneCall, HelpCircle, Clock, Sun, Moon, ChevronDown, ChevronUp, AlertCircle, ShieldCheck
 } from 'lucide-react';
 
 const HELPLINES = [
@@ -36,6 +37,20 @@ export default function App() {
   const [trackError, setTrackError] = useState('');
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [loginError, setLoginError] = useState('');
+  const [mfaChallenge, setMfaChallenge] = useState(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [regForm, setRegForm] = useState({ name: '', email: '', phone: '', password: '', district: 'Bhopal' });
+
+  const refreshMe = async () => {
+    if (!getToken()) return;
+    try {
+      const res = await apiFetch('/auth/me');
+      setUser(res.user);
+    } catch {
+      setTokens(null, null);
+    }
+  };
 
   const loadPublic = async () => {
     setApiError('');
@@ -57,11 +72,7 @@ export default function App() {
 
   useEffect(() => {
     loadPublic();
-    if (getToken()) {
-      apiFetch('/auth/me')
-        .then((res) => setUser(res.user))
-        .catch(() => setToken(null));
-    }
+    refreshMe();
   }, []);
 
   const handleLogin = async (e) => {
@@ -69,12 +80,58 @@ export default function App() {
     setLoginError('');
     try {
       const res = await apiFetch('/auth/login', { method: 'POST', body: JSON.stringify(loginForm) });
-      setToken(res.token);
+      if (res.mfaRequired) {
+        setMfaChallenge(res);
+        return;
+      }
+      setTokens(res.token, res.refreshToken);
       setUser(res.user);
-      setTab(res.user.role === 'admin' ? 'admin' : res.user.role === 'officer' ? 'officer' : 'portal');
+      setTab(res.user.role === 'admin' ? 'security' : res.user.role === 'officer' ? 'officer' : 'portal');
     } catch (err) {
       setLoginError(err.message);
     }
+  };
+
+  const handleMfaVerify = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      const res = await apiFetch('/auth/mfa/verify-login', {
+        method: 'POST',
+        body: JSON.stringify({ challengeToken: mfaChallenge.challengeToken, code: mfaCode })
+      });
+      setTokens(res.token, res.refreshToken);
+      setUser(res.user);
+      setMfaChallenge(null);
+      setMfaCode('');
+      setTab(res.user.role === 'admin' ? 'security' : res.user.role === 'officer' ? 'officer' : 'portal');
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      const res = await apiFetch('/auth/register', { method: 'POST', body: JSON.stringify(regForm) });
+      setTokens(res.token, res.refreshToken);
+      setUser(res.user);
+      setTab('portal');
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore logout error if token expired
+    }
+    setTokens(null, null);
+    setUser(null);
+    setTab('portal');
   };
 
   const handleTrack = async (e) => {
@@ -124,9 +181,14 @@ export default function App() {
               </button>
             )}
             {user?.role === 'admin' && (
-              <button type="button" onClick={() => setTab('admin')} className={`px-3 py-1.5 rounded-lg font-medium ${tab === 'admin' ? 'bg-purple-700' : 'hover:bg-purple-900'}`}>
-                <Settings className="w-4 h-4 inline mr-1" />Admin CMS
-              </button>
+              <>
+                <button type="button" onClick={() => setTab('admin')} className={`px-3 py-1.5 rounded-lg font-medium ${tab === 'admin' ? 'bg-purple-700' : 'hover:bg-purple-900'}`}>
+                  <Settings className="w-4 h-4 inline mr-1" />Admin CMS
+                </button>
+                <button type="button" onClick={() => setTab('security')} className={`px-3 py-1.5 rounded-lg font-medium ${tab === 'security' ? 'bg-orange-600' : 'hover:bg-purple-900'}`}>
+                  <ShieldCheck className="w-4 h-4 inline mr-1" />Security SOC
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -147,11 +209,7 @@ export default function App() {
             {user ? (
               <button
                 type="button"
-                onClick={() => {
-                  setToken(null);
-                  setUser(null);
-                  setTab('portal');
-                }}
+                onClick={handleLogout}
                 className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-xs font-semibold"
               >
                 <LogOut className="w-3.5 h-3.5 inline mr-1" />Logout ({user.role})
@@ -345,32 +403,109 @@ export default function App() {
         {tab === 'analytics' && <AnalyticsDashboard taxonomy={taxonomy} lang={lang} />}
         {tab === 'officer' && user && <OfficerDashboard user={user} />}
         {tab === 'admin' && user?.role === 'admin' && <AdminCMS onBannersUpdated={loadPublic} />}
+        {tab === 'security' && user?.role === 'admin' && <SecurityDashboard user={user} onUserRefresh={refreshMe} />}
 
         {tab === 'login' && (
           <div className="max-w-md mx-auto bg-white rounded-2xl border border-purple-100 shadow-sm p-6 space-y-4 text-slate-900">
-            <h2 className="text-xl font-bold text-purple-950">Sign In to MP Grievance Intelligence</h2>
-            <form onSubmit={handleLogin} className="space-y-3">
-              <input
-                type="email"
-                required
-                value={loginForm.email}
-                onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
-                placeholder="Email"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-              <input
-                type="password"
-                required
-                value={loginForm.password}
-                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-                placeholder="Password"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-              {loginError && <p className="text-xs text-red-600">{loginError}</p>}
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-semibold text-sm hover:bg-purple-800">
-                Sign In
-              </button>
-            </form>
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-purple-950">
+                {mfaChallenge ? 'MFA Verification' : authMode === 'login' ? 'Zero Trust Sign In' : 'Citizen Registration'}
+              </h2>
+              {!mfaChallenge && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode((m) => (m === 'login' ? 'register' : 'login'));
+                    setLoginError('');
+                  }}
+                  className="text-xs font-semibold text-purple-700 hover:underline"
+                >
+                  {authMode === 'login' ? 'Create Account' : 'Back to Sign In'}
+                </button>
+              )}
+            </div>
+
+            {mfaChallenge ? (
+              <form onSubmit={handleMfaVerify} className="space-y-3">
+                <p className="text-xs text-slate-600">
+                  Enter the 6-digit verification code from your {mfaChallenge.mfaMethod === 'email_otp' ? 'Email OTP' : 'TOTP Authenticator'}.
+                </p>
+                <input
+                  type="text"
+                  required
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="6-digit code"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                />
+                {loginError && <p className="text-xs text-red-600">{loginError}</p>}
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-semibold text-sm hover:bg-purple-800">
+                  Verify &amp; Continue
+                </button>
+              </form>
+            ) : authMode === 'login' ? (
+              <form onSubmit={handleLogin} className="space-y-3">
+                <input
+                  type="email"
+                  required
+                  value={loginForm.email}
+                  onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
+                  placeholder="Email"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  value={loginForm.password}
+                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                  placeholder="Password"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                />
+                {loginError && <p className="text-xs text-red-600">{loginError}</p>}
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-semibold text-sm hover:bg-purple-800">
+                  Sign In
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleRegister} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={regForm.name}
+                  onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
+                  placeholder="Full Name"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+                <input
+                  type="email"
+                  required
+                  value={regForm.email}
+                  onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                  placeholder="Email"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+                <input
+                  type="tel"
+                  value={regForm.phone}
+                  onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                  placeholder="Phone (encrypted at rest)"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  value={regForm.password}
+                  onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                  placeholder="Strong Password (10+ chars, upper, lower, digit, symbol)"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+                {loginError && <p className="text-xs text-red-600">{loginError}</p>}
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-green-700 text-white font-semibold text-sm hover:bg-green-800">
+                  Register Secure Account
+                </button>
+              </form>
+            )}
+
             <div className="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl space-y-1">
               <p className="font-semibold text-slate-700">Demo Accounts:</p>
               <p>Citizen: citizen@mp.gov.in / Citizen@123</p>

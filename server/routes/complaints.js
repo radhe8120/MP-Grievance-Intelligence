@@ -1,22 +1,20 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { getDb } from '../db/database.js';
 import { authenticate, optionalAuth, requireRole } from '../middleware/auth.js';
 import { classifyComplaint } from '../services/aiClassifier.js';
 import { logAudit } from '../services/auditService.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+import { decryptField, encryptField } from '../services/cryptoService.js';
+import { PRIVATE_UPLOAD_DIR, sanitizeFilename, validateAndScanUploadedFile } from '../services/fileSecurityService.js';
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  destination: (_req, _file, cb) => cb(null, PRIVATE_UPLOAD_DIR),
   filename: (_req, file, cb) => {
-    const safeExt = path.extname(file.originalname).toLowerCase();
-    cb(null, `doc-${Date.now()}-${Math.round(Math.random() * 1e6)}${safeExt}`);
+    const safeExt = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
+    cb(null, `doc-${crypto.randomUUID()}${safeExt}`);
   }
 });
 
@@ -25,7 +23,9 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 3 },
   fileFilter: (_req, file, cb) => {
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-    if (!allowed.includes(file.mimetype)) {
+    const allowedExt = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf']);
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!allowed.includes(file.mimetype) || !allowedExt.has(ext)) {
       return cb(new Error('Only JPG, PNG, WEBP, and PDF files are allowed'));
     }
     cb(null, true);
@@ -76,7 +76,8 @@ router.get('/', authenticate, (req, res) => {
        ${whereClause}
        ORDER BY c.id DESC LIMIT 100`
     )
-    .all(...params);
+    .all(...params)
+    .map((r) => ({ ...r, location_area: decryptField(r.location_area) }));
 
   res.json({ complaints: rows });
 });
@@ -101,16 +102,35 @@ router.get('/track/:ref', (req, res) => {
 router.post('/', optionalAuth, upload.array('documents', 3), (req, res) => {
   const { title, description, district, location_area, department_id, category_id, subcategory_id } = req.body || {};
   if (!title || !description || !district) {
+    if (req.files?.length) {
+      req.files.forEach((f) => fs.existsSync(f.path) && fs.unlinkSync(f.path));
+    }
     return res.status(400).json({ error: 'Title, description, and district are required' });
+  }
+
+  // Validate file magic bytes and scan for executable/script payloads
+  const scannedFiles = [];
+  try {
+    for (const f of req.files || []) {
+      const scan = validateAndScanUploadedFile(f.path, f.mimetype);
+      scannedFiles.push({ ...f, sha256: scan.sha256 });
+    }
+  } catch (err) {
+    for (const f of req.files || []) {
+      if (fs.existsSync(f.path)) fs.unlinkSync(f.path);
+    }
+    return res.status(400).json({ error: err.message });
   }
 
   const db = getDb();
   const ai = classifyComplaint({ title, description, district });
-  const refNumber = `MPG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+  const refNumber = `MPG-2026-${crypto.randomInt(1000, 9999)}`;
 
   const finalDeptId = department_id ? Number(department_id) : ai.predictedDepartment?.id || null;
   const finalCatId = category_id ? Number(category_id) : ai.predictedCategory?.id || null;
   const finalSubId = subcategory_id ? Number(subcategory_id) : ai.predictedSubcategory?.id || null;
+
+  const encryptedLocation = location_area?.trim() ? encryptField(location_area.trim()) : null;
 
   const result = db
     .prepare(
@@ -131,7 +151,7 @@ router.post('/', optionalAuth, upload.array('documents', 3), (req, res) => {
       description.trim(),
       ai.language,
       district.trim(),
-      location_area?.trim() || null,
+      encryptedLocation,
       ai.suggestedPriority,
       ai.isEmergency ? 1 : 0,
       ai.predictedDepartment?.name_en || null,
@@ -147,12 +167,12 @@ router.post('/', optionalAuth, upload.array('documents', 3), (req, res) => {
 
   const complaintId = Number(result.lastInsertRowid);
 
-  if (req.files?.length) {
+  if (scannedFiles.length) {
     const insDoc = db.prepare(
-      'INSERT INTO complaint_documents (complaint_id, original_name, stored_name, mime_type, size_bytes) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO complaint_documents (complaint_id, original_name, stored_name, mime_type, size_bytes, sha256_hash, storage_zone) VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
-    for (const f of req.files) {
-      insDoc.run(complaintId, f.originalname, f.filename, f.mimetype, f.size);
+    for (const f of scannedFiles) {
+      insDoc.run(complaintId, sanitizeFilename(f.originalname), f.filename, f.mimetype, f.size, f.sha256, 'private');
     }
   }
 
@@ -172,12 +192,42 @@ router.post('/', optionalAuth, upload.array('documents', 3), (req, res) => {
   });
 });
 
+// Authenticated & ownership/RBAC-authorized document download
+router.get('/:id/documents/:docId', authenticate, (req, res) => {
+  const db = getDb();
+  const complaint = db.prepare('SELECT id, citizen_id FROM complaints WHERE id = ?').get(req.params.id);
+  if (!complaint) return res.status(404).json({ error: 'Complaint not found' });
+
+  if (req.user.role === 'citizen' && complaint.citizen_id !== req.user.id) {
+    return res.status(403).json({ error: 'Access denied to another citizen attachment' });
+  }
+
+  const doc = db
+    .prepare('SELECT * FROM complaint_documents WHERE id = ? AND complaint_id = ?')
+    .get(req.params.docId, req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+  const filePath = path.join(PRIVATE_UPLOAD_DIR, path.basename(doc.stored_name));
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Stored file missing' });
+
+  logAudit({
+    userId: req.user.id,
+    action: 'ACCESS_COMPLAINT_DOCUMENT',
+    entityType: 'complaint_document',
+    entityId: doc.id,
+    ipAddress: req.ip
+  });
+
+  res.setHeader('Content-Type', doc.mime_type);
+  res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(doc.original_name)}"`);
+  res.sendFile(filePath);
+});
+
 router.patch('/:id', authenticate, (req, res) => {
   const db = getDb();
   const existing = db.prepare('SELECT * FROM complaints WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Complaint not found' });
 
-  // Ownership check for citizens
   if (req.user.role === 'citizen') {
     if (existing.citizen_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only update your own complaints' });

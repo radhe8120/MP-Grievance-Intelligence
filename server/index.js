@@ -11,6 +11,13 @@ import taxonomyRoutes from './routes/taxonomy.js';
 import complaintRoutes from './routes/complaints.js';
 import intelligenceRoutes from './routes/intelligence.js';
 import cmsRoutes from './routes/cms.js';
+import securityRoutes from './routes/security.js';
+import {
+  csrfProtectionMiddleware,
+  securityHeadersMiddleware,
+  wafAndAbuseMiddleware
+} from './middleware/securityWaf.js';
+import { requireApiKeyScope } from './middleware/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,35 +26,76 @@ export function createApp() {
   seedDatabase();
 
   const app = express();
+  app.disable('x-powered-by');
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }));
-  app.use(express.json({ limit: '2mb' }));
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false, // Configured explicitly in securityHeadersMiddleware
+      crossOriginResourcePolicy: { policy: 'same-site' }
+    })
+  );
+  app.use(securityHeadersMiddleware);
+
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+        return cb(new Error('Origin not allowed by CORS policy'));
+      },
+      credentials: true
+    })
+  );
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+
   app.use(
     '/api',
     rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: 300,
+      max: 400,
       standardHeaders: true,
       legacyHeaders: false
     })
   );
 
-  app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+  app.use('/api', csrfProtectionMiddleware(allowedOrigins), wafAndAbuseMiddleware);
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'MP Grievance Intelligence AI V2', timestamp: new Date().toISOString() });
-  });
+  // Only public promotional banners are served statically; private citizen attachments stay isolated
+  app.use('/uploads/banners', express.static(path.join(__dirname, 'uploads', 'banners')));
 
-  app.use('/api/auth', authRoutes);
-  app.use('/api/taxonomy', taxonomyRoutes);
-  app.use('/api/complaints', complaintRoutes);
-  app.use('/api/intelligence', intelligenceRoutes);
-  app.use('/api/cms', cmsRoutes);
+  const mountApi = (prefix) => {
+    app.get(`${prefix}/health`, (_req, res) => {
+      res.json({ status: 'ok', version: 'v1', service: 'MP Grievance Intelligence AI V2', timestamp: new Date().toISOString() });
+    });
+
+    app.use(`${prefix}/auth`, authRoutes);
+    app.use(`${prefix}/taxonomy`, taxonomyRoutes);
+    app.use(`${prefix}/complaints`, complaintRoutes);
+    app.use(`${prefix}/intelligence`, intelligenceRoutes);
+    app.use(`${prefix}/cms`, cmsRoutes);
+    app.use(`${prefix}/security`, securityRoutes);
+
+    // Scoped external partner read endpoint protected by rotatable API Keys
+    app.get(`${prefix}/partner/summary`, requireApiKeyScope('read:analytics'), (_req, res) => {
+      res.json({ status: 'authorized', scope: 'read:analytics', timestamp: new Date().toISOString() });
+    });
+  };
+
+  mountApi('/api/v1');
+  mountApi('/api');
 
   app.use((err, _req, res, _next) => {
-    console.error('Server error:', err.message);
-    res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
+    const status = err.status || (err.message?.includes('CORS') ? 403 : 500);
+    if (status >= 500) console.error('Server error:', err.message);
+    res.status(status).json({
+      error: process.env.NODE_ENV === 'production' && status >= 500 ? 'Internal server error' : err.message || 'Internal server error'
+    });
   });
 
   return app;

@@ -221,6 +221,105 @@ export function runMigrations() {
           created_at TEXT DEFAULT (datetime('now'))
         );
       `
+    },
+    {
+      name: '002_enterprise_security_schema',
+      sql: `
+        ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0;
+        ALTER TABLE users ADD COLUMN mfa_secret_enc TEXT;
+        ALTER TABLE users ADD COLUMN mfa_method TEXT DEFAULT 'totp';
+        ALTER TABLE users ADD COLUMN failed_login_count INTEGER DEFAULT 0;
+        ALTER TABLE users ADD COLUMN locked_until TEXT;
+        ALTER TABLE users ADD COLUMN is_suspended INTEGER DEFAULT 0;
+        ALTER TABLE users ADD COLUMN password_changed_at TEXT;
+
+        ALTER TABLE audit_logs ADD COLUMN severity TEXT DEFAULT 'info';
+        ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT;
+        ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT;
+
+        ALTER TABLE complaint_documents ADD COLUMN sha256_hash TEXT;
+        ALTER TABLE complaint_documents ADD COLUMN storage_zone TEXT DEFAULT 'private';
+
+        CREATE TABLE IF NOT EXISTS user_sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL UNIQUE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          refresh_token_hash TEXT NOT NULL,
+          device_fingerprint TEXT,
+          ip_address TEXT,
+          user_agent TEXT,
+          mfa_verified INTEGER DEFAULT 0,
+          is_revoked INTEGER DEFAULT 0,
+          expires_at TEXT NOT NULL,
+          last_active_at TEXT DEFAULT (datetime('now')),
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS otp_challenges (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          purpose TEXT NOT NULL CHECK(purpose IN ('login_mfa', 'password_reset', 'email_verify')),
+          code_hash TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          attempts INTEGER DEFAULT 0,
+          consumed INTEGER DEFAULT 0,
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS security_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_type TEXT NOT NULL,
+          severity TEXT NOT NULL CHECK(severity IN ('low', 'medium', 'high', 'critical')),
+          user_id INTEGER REFERENCES users(id),
+          ip_address TEXT,
+          endpoint TEXT,
+          method TEXT,
+          details TEXT,
+          blocked INTEGER DEFAULT 0,
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS security_incidents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          incident_code TEXT NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          severity TEXT NOT NULL CHECK(severity IN ('low', 'medium', 'high', 'critical')),
+          status TEXT DEFAULT 'open' CHECK(status IN ('open', 'investigating', 'contained', 'resolved')),
+          source_event_id INTEGER REFERENCES security_events(id),
+          affected_user_id INTEGER REFERENCES users(id),
+          assigned_to INTEGER REFERENCES users(id),
+          containment_notes TEXT,
+          created_at TEXT DEFAULT (datetime('now')),
+          resolved_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS api_keys (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          key_name TEXT NOT NULL,
+          key_prefix TEXT NOT NULL,
+          key_hash TEXT NOT NULL UNIQUE,
+          scopes TEXT NOT NULL,
+          created_by INTEGER REFERENCES users(id),
+          is_active INTEGER DEFAULT 1,
+          expires_at TEXT,
+          last_used_at TEXT,
+          created_at TEXT DEFAULT (datetime('now')),
+          revoked_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS used_nonces (
+          nonce TEXT PRIMARY KEY,
+          expires_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS security_scans (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          triggered_by INTEGER REFERENCES users(id),
+          overall_status TEXT NOT NULL,
+          findings_json TEXT NOT NULL,
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+      `
     }
   ];
 

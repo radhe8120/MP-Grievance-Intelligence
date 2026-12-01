@@ -4,5 +4,7 @@ client/dist/
 *.sqlite*
 server/db/*.sqlite*
 server/uploads/
+server/private_uploads/
+server/backups/
 .env
 .DS_Store

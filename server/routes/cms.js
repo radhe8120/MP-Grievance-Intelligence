@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { getDb } from '../db/database.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
+import { validateAndScanUploadedFile } from '../services/fileSecurityService.js';
+import crypto from 'node:crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BANNER_DIR = path.join(__dirname, '..', 'uploads', 'banners');
@@ -15,8 +17,8 @@ const bannerUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, BANNER_DIR),
     filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `banner-${Date.now()}${ext}`);
+      const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
+      cb(null, `banner-${crypto.randomUUID()}${ext}`);
     }
   }),
   limits: { fileSize: 3 * 1024 * 1024 },
@@ -40,7 +42,18 @@ router.get('/banners', (req, res) => {
 
 router.put('/banners/:slot', authenticate, requireRole('admin'), bannerUpload.single('image'), (req, res) => {
   const slot = Number(req.params.slot);
-  if (slot < 1 || slot > 6) return res.status(400).json({ error: 'Slot must be between 1 and 6' });
+  if (slot < 1 || slot > 6) {
+    if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    return res.status(400).json({ error: 'Slot must be between 1 and 6' });
+  }
+
+  if (req.file) {
+    try {
+      validateAndScanUploadedFile(req.file.path, req.file.mimetype);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  }
 
   const db = getDb();
   const existing = db.prepare('SELECT * FROM promotional_banners WHERE slot_number = ?').get(slot);
