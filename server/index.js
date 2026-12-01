@@ -64,14 +64,38 @@ export function createApp() {
     })
   );
 
+  app.use('/api', (req, res, next) => {
+    const start = process.hrtime.bigint();
+    const origEnd = res.end;
+    res.end = function (...args) {
+      const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      if (!res.headersSent) {
+        res.setHeader('X-Response-Time', `${ms.toFixed(2)}ms`);
+      }
+      return origEnd.apply(this, args);
+    };
+    next();
+  });
+
   app.use('/api', csrfProtectionMiddleware(allowedOrigins), wafAndAbuseMiddleware);
 
   // Only public promotional banners are served statically; private citizen attachments stay isolated
-  app.use('/uploads/banners', express.static(path.join(__dirname, 'uploads', 'banners')));
+  app.use('/uploads/banners', express.static(path.join(__dirname, 'uploads', 'banners'), { maxAge: '7d' }));
 
   const mountApi = (prefix) => {
     app.get(`${prefix}/health`, (_req, res) => {
-      res.json({ status: 'ok', version: 'v1', service: 'MP Grievance Intelligence AI V2', timestamp: new Date().toISOString() });
+      const mem = process.memoryUsage();
+      res.json({
+        status: 'ok',
+        version: 'v1',
+        service: 'MP Grievance Intelligence AI V2',
+        uptimeSeconds: Math.round(process.uptime()),
+        memoryMB: {
+          rss: Math.round(mem.rss / 1048576),
+          heapUsed: Math.round(mem.heapUsed / 1048576)
+        },
+        timestamp: new Date().toISOString()
+      });
     });
 
     app.use(`${prefix}/auth`, authRoutes);

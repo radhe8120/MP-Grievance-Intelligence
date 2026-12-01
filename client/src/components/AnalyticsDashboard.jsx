@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Legend,
   ComposedChart, Area, Line, CartesianGrid
@@ -208,27 +208,20 @@ export default function AnalyticsDashboard({ taxonomy, lang = 'en', compactHeade
     );
   }
 
-  const districtStatsA = (data?.byDistrict || []).find((d) => d.district === compareA) || {
-    district: compareA,
-    count: 0,
-    resolved_count: 0,
-    repeat_count: 0,
-    emergency_count: 0
-  };
-  const districtStatsB = (data?.byDistrict || []).find((d) => d.district === compareB) || {
-    district: compareB,
-    count: 0,
-    resolved_count: 0,
-    repeat_count: 0,
-    emergency_count: 0
-  };
-
-  const comparisonChartData = [
-    { metric: 'Total', [compareA]: districtStatsA.count, [compareB]: districtStatsB.count },
-    { metric: 'Resolved', [compareA]: districtStatsA.resolved_count || 0, [compareB]: districtStatsB.resolved_count || 0 },
-    { metric: 'Repeat', [compareA]: districtStatsA.repeat_count || 0, [compareB]: districtStatsB.repeat_count || 0 },
-    { metric: 'Emergency', [compareA]: districtStatsA.emergency_count || 0, [compareB]: districtStatsB.emergency_count || 0 }
-  ];
+  const comparisonChartData = useMemo(() => {
+    const a = (data?.byDistrict || []).find((d) => d.district === compareA) || {
+      district: compareA, count: 0, resolved_count: 0, repeat_count: 0, emergency_count: 0
+    };
+    const b = (data?.byDistrict || []).find((d) => d.district === compareB) || {
+      district: compareB, count: 0, resolved_count: 0, repeat_count: 0, emergency_count: 0
+    };
+    return [
+      { metric: 'Total', [compareA]: a.count, [compareB]: b.count },
+      { metric: 'Resolved', [compareA]: a.resolved_count || 0, [compareB]: b.resolved_count || 0 },
+      { metric: 'Repeat', [compareA]: a.repeat_count || 0, [compareB]: b.repeat_count || 0 },
+      { metric: 'Emergency', [compareA]: a.emergency_count || 0, [compareB]: b.emergency_count || 0 }
+    ];
+  }, [data?.byDistrict, compareA, compareB]);
 
   return (
     <div className="space-y-6">

@@ -5,9 +5,21 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 
 const router = express.Router();
+let taxonomyCache = { active: null, all: null, ts: 0 };
+const TAXONOMY_TTL_MS = 5 * 60 * 1000;
+
+function clearTaxonomyCache() {
+  taxonomyCache = { active: null, all: null, ts: 0 };
+}
 
 router.get('/', (req, res) => {
   const includeInactive = req.query.all === 'true';
+  const key = includeInactive ? 'all' : 'active';
+  if (taxonomyCache[key] && Date.now() - taxonomyCache.ts < TAXONOMY_TTL_MS) {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.json(taxonomyCache[key]);
+  }
+
   const db = getDb();
   const departments = db
     .prepare(includeInactive ? 'SELECT * FROM departments ORDER BY id' : 'SELECT * FROM departments WHERE is_active = 1 ORDER BY id')
@@ -19,7 +31,11 @@ router.get('/', (req, res) => {
     .prepare(includeInactive ? 'SELECT * FROM subcategories ORDER BY sort_order, id' : 'SELECT * FROM subcategories WHERE is_active = 1 ORDER BY sort_order, id')
     .all();
 
-  res.json({ departments, categories, subcategories, districts: MP_DISTRICTS });
+  const payload = { departments, categories, subcategories, districts: MP_DISTRICTS };
+  taxonomyCache[key] = payload;
+  taxonomyCache.ts = Date.now();
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.json(payload);
 });
 
 router.post('/categories', authenticate, requireRole('admin'), (req, res) => {
@@ -35,6 +51,7 @@ router.post('/categories', authenticate, requireRole('admin'), (req, res) => {
     .run(department_id, code.toUpperCase(), name_en, name_hi, is_emergency ? 1 : 0, emergency_guidance_en || null, emergency_guidance_hi || null);
 
   logAudit({ userId: req.user.id, action: 'CREATE_CATEGORY', entityType: 'category', entityId: result.lastInsertRowid, details: { code, name_en }, ipAddress: req.ip });
+  clearTaxonomyCache();
   res.status(201).json({ id: Number(result.lastInsertRowid) });
 });
 
@@ -52,6 +69,7 @@ router.patch('/categories/:id', authenticate, requireRole('admin'), (req, res) =
     req.params.id
   );
   logAudit({ userId: req.user.id, action: 'UPDATE_CATEGORY', entityType: 'category', entityId: req.params.id, ipAddress: req.ip });
+  clearTaxonomyCache();
   res.json({ ok: true });
 });
 
@@ -66,6 +84,7 @@ router.post('/subcategories', authenticate, requireRole('admin'), (req, res) => 
     .run(category_id, code.toUpperCase(), name_en, name_hi, is_emergency ? 1 : 0);
 
   logAudit({ userId: req.user.id, action: 'CREATE_SUBCATEGORY', entityType: 'subcategory', entityId: result.lastInsertRowid, ipAddress: req.ip });
+  clearTaxonomyCache();
   res.status(201).json({ id: Number(result.lastInsertRowid) });
 });
 

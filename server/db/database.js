@@ -377,6 +377,20 @@ export function runMigrations() {
           updated_at TEXT DEFAULT (datetime('now'))
         );
       `
+    },
+    {
+      name: '004_performance_indexes',
+      sql: `
+        CREATE INDEX IF NOT EXISTS idx_complaints_district ON complaints(district);
+        CREATE INDEX IF NOT EXISTS idx_complaints_dept ON complaints(department_id);
+        CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
+        CREATE INDEX IF NOT EXISTS idx_complaints_citizen ON complaints(citizen_id);
+        CREATE INDEX IF NOT EXISTS idx_complaints_created ON complaints(created_at);
+        CREATE INDEX IF NOT EXISTS idx_history_complaint ON complaint_history(complaint_id);
+        CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id, is_revoked);
+        CREATE INDEX IF NOT EXISTS idx_sec_events_ip_type ON security_events(ip_address, event_type, created_at);
+      `
     }
   ];
 

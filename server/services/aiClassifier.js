@@ -2,6 +2,9 @@ import { getDb } from '../db/database.js';
 import { MP_DISTRICTS } from '../db/seed.js';
 
 const MODEL_VERSION = 'mp-nlp-v2.2-hierarchical';
+const AI_CACHE = new Map();
+const AI_CACHE_MAX = 200;
+const AI_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const KEYWORD_RULES = [
   {
@@ -226,6 +229,12 @@ function cosineSimilarity(tokensA, tokensB) {
 }
 
 export function classifyComplaint({ title = '', description = '', district = '' }) {
+  const cacheKey = `${title.trim().toLowerCase()}|${description.trim().toLowerCase()}|${district.trim().toLowerCase()}`;
+  const cached = AI_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.ts < AI_CACHE_TTL_MS) {
+    return { ...cached.result, cacheHit: true };
+  }
+
   try {
     const db = getDb();
     const fullText = `${title} ${description}`.trim();
@@ -290,7 +299,7 @@ export function classifyComplaint({ title = '', description = '', district = '' 
 
     const isEmergency = Boolean(bestRule.isEmergency || cat?.is_emergency || sub?.is_emergency || sentiment === 'urgent');
 
-    return {
+    const result = {
       modelVersion: MODEL_VERSION,
       fallbackUsed: false,
       language,
@@ -322,6 +331,13 @@ export function classifyComplaint({ title = '', description = '', district = '' 
           ? `Matched ${bestScore} domain keyword(s): ${matchedKeywords.join(', ')} (${language.toUpperCase()}, sentiment: ${sentiment}).`
           : `Low keyword overlap; routed with fallback confidence (${confidence.toFixed(2)}) for human review.`
     };
+
+    if (AI_CACHE.size >= AI_CACHE_MAX) {
+      const firstKey = AI_CACHE.keys().next().value;
+      AI_CACHE.delete(firstKey);
+    }
+    AI_CACHE.set(cacheKey, { ts: Date.now(), result });
+    return result;
   } catch (err) {
     // Graceful fallback: never block or reject legitimate citizen complaints if AI engine fails
     return {
