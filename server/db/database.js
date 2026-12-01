@@ -3,14 +3,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'grievance.sqlite');
 
 let db;
 
 export function getDb() {
   if (!db) {
-    db = new DatabaseSync(DB_PATH);
-    db.exec('PRAGMA journal_mode = WAL;');
+    const dbPath = process.env.DB_PATH || path.join(__dirname, 'grievance.sqlite');
+    db = new DatabaseSync(dbPath);
+    if (dbPath !== ':memory:') {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
     db.exec('PRAGMA foreign_keys = ON;');
   }
   return db;

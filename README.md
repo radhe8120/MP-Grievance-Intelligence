@@ -56,4 +56,3 @@ cd client; npm run build
 - **Citizen**: `citizen@mp.gov.in` / `Citizen@123`
 - **Officer**: `officer@mp.gov.in` / `Officer@123`
 - **Admin**: `admin@mp.gov.in` / `Admin@123`
-# MP-Grievance-Intelligence

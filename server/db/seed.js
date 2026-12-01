@@ -354,15 +354,30 @@ export function seedDatabase() {
       'emergency',
       2
     );
+    insFaq.run(
+      'How is citizen privacy protected on the public dashboard and district map?',
+      'सार्वजनिक डैशबोर्ड और जिला मानचित्र पर नागरिक की गोपनीयता कैसे सुरक्षित रहती है?',
+      'Public dashboards and district maps display only aggregated district-level and department-level metrics. Citizen names, phone numbers, and exact home addresses are never publicly exposed.',
+      'सार्वजनिक डैशबोर्ड और मानचित्र पर केवल जिला और विभाग स्तर के समेकित आंकड़े दिखते हैं। किसी भी नागरिक का नाम, फोन या सटीक पता सार्वजनिक नहीं किया जाता।',
+      'privacy',
+      3
+    );
   }
 
   const annCount = db.prepare('SELECT COUNT(*) as c FROM announcements').get().c;
   if (annCount === 0) {
-    db.prepare('INSERT INTO announcements (title_en, title_hi, content_en, content_hi) VALUES (?, ?, ?, ?)').run(
+    const insAnn = db.prepare('INSERT INTO announcements (title_en, title_hi, content_en, content_hi) VALUES (?, ?, ?, ?)');
+    insAnn.run(
       'MP Grievance Intelligence V2 Live',
       'एमपी शिकायत इंटेलिजेंस V2 लाइव',
       'Now supporting 11 departments, 50+ subcategories, bilingual Hindi/English AI classification, and district root-cause intelligence.',
       'अब 11 विभाग, 50+ उप-श्रेणियां, द्विभाषी AI वर्गीकरण और जिला स्तरीय मूल-कारण विश्लेषण उपलब्ध है।'
+    );
+    insAnn.run(
+      'Preventive Monsoon Infrastructure Inspection Drive',
+      'मानसून पूर्व बुनियादी ढांचा निरीक्षण अभियान',
+      'District officers are reviewing recurring drainage, pothole, and transformer overload clusters across Bhopal, Indore, Gwalior, and Jabalpur.',
+      'भोपाल, इंदौर, ग्वालियर और जबलपुर में बार-बार होने वाली जल निकासी, सड़क और ट्रांसफार्मर समस्याओं की समीक्षा की जा रही है।'
     );
   }
 
@@ -384,8 +399,8 @@ export function seedDatabase() {
         reference_number, citizen_id, department_id, category_id, subcategory_id,
         title, description, language, district, location_area, status, priority, is_emergency,
         assigned_officer_id, ai_predicted_department, ai_predicted_category, ai_predicted_subcategory,
-        ai_intent, ai_keywords, ai_confidence, ai_reason, reopened_count, is_synthetic
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ai_intent, ai_keywords, ai_confidence, ai_reason, reopened_count, is_synthetic, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now', ?))
     `);
 
     const wIds = getIds('WATER_SANITATION', 'WATER_SUPPLY', 'PIPELINE_LEAKAGE');
@@ -393,14 +408,21 @@ export function seedDatabase() {
     const rIds = getIds('ROADS_INFRA', 'ROAD_CONDITION', 'POTHOLES');
     const mIds = getIds('MUNICIPAL_SERVICES', 'SANITATION_WASTE', 'GARBAGE_COLLECTION');
     const hIds = getIds('HEALTH_MEDICAL', 'HOSPITAL_SERVICES', 'MEDICINE_AVAILABILITY');
+    const aIds = getIds('AGRICULTURE', 'FARMER_SUPPORT', 'IRRIGATION_PROBLEMS');
+    const edIds = getIds('EDUCATION', 'SCHOOL_SERVICES', 'SCHOOL_INFRASTRUCTURE');
+    const pdsIds = getIds('PDS', 'RATION_SERVICES', 'RATION_DISTRIBUTION');
 
     const demoComplaints = [
-      ['MPG-2026-1001', citizenId, wIds.dId, wIds.cId, wIds.sId, 'Main pipeline leakage in Ward 14', 'Drinking water pipeline has been leaking for 4 days causing low pressure in Kolar Road.', 'en', 'Bhopal', 'Kolar Road Ward 14', 'in_progress', 'high', 0, officerId, 'Water and Sanitation', 'Water Supply & Quality', 'Pipeline leakage', 'infrastructure_repair', '["pipeline","leakage","water","pressure"]', 0.91, 'Matched keywords: pipeline, leakage, drinking water', 1],
-      ['MPG-2026-1002', citizenId, wIds.dId, wIds.cId, wIds.sId, 'कोलार रोड में पानी की पाइपलाइन फूटी है', 'पिछले तीन दिनों से मुख्य पाइपलाइन से पानी बह रहा है और घरों में गंदा पानी आ रहा है।', 'hi', 'Bhopal', 'Kolar Road', 'reopened', 'high', 0, officerId, 'Water and Sanitation', 'Water Supply & Quality', 'Pipeline leakage', 'infrastructure_repair', '["पाइपलाइन","पानी","गंदा"]', 0.89, 'Hindi keyword match: पाइपलाइन, पानी', 2],
-      ['MPG-2026-1003', citizenId, eIds.dId, eIds.cId, eIds.sId, 'Frequent transformer tripping in Vijay Nagar', 'Transformer sparks every evening causing 5-hour power outages in Vijay Nagar Sector B.', 'en', 'Indore', 'Vijay Nagar Sector B', 'under_review', 'critical', 1, officerId, 'Electricity and Energy', 'Power Supply & Infrastructure', 'Transformer failure', 'emergency_outage', '["transformer","sparks","power","outages"]', 0.94, 'Emergency keyword: transformer sparks', 0],
-      ['MPG-2026-1004', citizenId, rIds.dId, rIds.cId, rIds.sId, 'Deep potholes on AB Road near Dewas Naka', 'Heavy monsoon potholes causing traffic jams and two-wheeler accidents.', 'en', 'Indore', 'Dewas Naka', 'submitted', 'high', 0, null, 'Roads and Infrastructure', 'Road & Bridge Maintenance', 'Potholes', 'road_repair', '["potholes","road","accidents"]', 0.88, 'Matched road safety & pothole terms', 0],
-      ['MPG-2026-1005', citizenId, mIds.dId, mIds.cId, mIds.sId, 'कचरा गाड़ी 5 दिन से नहीं आई', 'महारानी लक्ष्मीबाई नगर में कचरा संग्रहण वाहन नियमित नहीं आ रहा है।', 'hi', 'Gwalior', 'Lashkar', 'resolved', 'medium', 0, officerId, 'Municipal Services', 'Waste & Cleanliness', 'Garbage collection', 'sanitation_service', '["कचरा","संग्रहण"]', 0.86, 'Matched Hindi sanitation terms', 0],
-      ['MPG-2026-1006', citizenId, hIds.dId, hIds.cId, hIds.sId, 'Essential medicines out of stock at CHC', 'Insulin and basic antibiotics unavailable at Community Health Centre for 1 week.', 'en', 'Jabalpur', 'Ranjhi', 'under_review', 'high', 0, officerId, 'Health and Medical Services', 'Hospital & Emergency Care', 'Medicine availability', 'medical_supply', '["medicines","stock","health"]', 0.90, 'Matched health & medicine availability', 0]
+      ['MPG-2026-1001', citizenId, wIds.dId, wIds.cId, wIds.sId, 'Main pipeline leakage in Ward 14', 'Drinking water pipeline has been leaking for 4 days causing low pressure in Kolar Road.', 'en', 'Bhopal', 'Kolar Road Ward 14', 'in_progress', 'high', 0, officerId, 'Water and Sanitation', 'Water Supply & Quality', 'Pipeline leakage', 'infrastructure_repair', '["pipeline","leakage","water","pressure"]', 0.91, 'Matched keywords: pipeline, leakage, drinking water', 1, '-6 days'],
+      ['MPG-2026-1002', citizenId, wIds.dId, wIds.cId, wIds.sId, 'कोलार रोड में पानी की पाइपलाइन फूटी है', 'पिछले तीन दिनों से मुख्य पाइपलाइन से पानी बह रहा है और घरों में गंदा पानी आ रहा है।', 'hi', 'Bhopal', 'Kolar Road', 'reopened', 'high', 0, officerId, 'Water and Sanitation', 'Water Supply & Quality', 'Pipeline leakage', 'infrastructure_repair', '["पाइपलाइन","पानी","गंदा"]', 0.89, 'Hindi keyword match: पाइपलाइन, पानी', 2, '-5 days'],
+      ['MPG-2026-1003', citizenId, eIds.dId, eIds.cId, eIds.sId, 'Frequent transformer tripping in Vijay Nagar', 'Transformer sparks every evening causing 5-hour power outages in Vijay Nagar Sector B.', 'en', 'Indore', 'Vijay Nagar Sector B', 'under_review', 'critical', 1, officerId, 'Electricity and Energy', 'Power Supply & Infrastructure', 'Transformer failure', 'emergency_outage', '["transformer","sparks","power","outages"]', 0.94, 'Emergency keyword: transformer sparks', 0, '-4 days'],
+      ['MPG-2026-1004', citizenId, rIds.dId, rIds.cId, rIds.sId, 'Deep potholes on AB Road near Dewas Naka', 'Heavy monsoon potholes causing traffic jams and two-wheeler accidents.', 'en', 'Indore', 'Dewas Naka', 'submitted', 'high', 0, null, 'Roads and Infrastructure', 'Road & Bridge Maintenance', 'Potholes', 'road_repair', '["potholes","road","accidents"]', 0.88, 'Matched road safety & pothole terms', 0, '-3 days'],
+      ['MPG-2026-1005', citizenId, mIds.dId, mIds.cId, mIds.sId, 'कचरा गाड़ी 5 दिन से नहीं आई', 'महारानी लक्ष्मीबाई नगर में कचरा संग्रहण वाहन नियमित नहीं आ रहा है।', 'hi', 'Gwalior', 'Lashkar', 'resolved', 'medium', 0, officerId, 'Municipal Services', 'Waste & Cleanliness', 'Garbage collection', 'sanitation_service', '["कचरा","संग्रहण"]', 0.86, 'Matched Hindi sanitation terms', 0, '-3 days'],
+      ['MPG-2026-1006', citizenId, hIds.dId, hIds.cId, hIds.sId, 'Essential medicines out of stock at CHC', 'Insulin and basic antibiotics unavailable at Community Health Centre for 1 week.', 'en', 'Jabalpur', 'Ranjhi', 'under_review', 'high', 0, officerId, 'Health and Medical Services', 'Hospital & Emergency Care', 'Medicine availability', 'medical_supply', '["medicines","stock","health"]', 0.90, 'Matched health & medicine availability', 0, '-2 days'],
+      ['MPG-2026-1007', citizenId, aIds.dId, aIds.cId, aIds.sId, 'Canal irrigation water blockage in Ujjain rural', 'Sub-minor canal gate jammed preventing irrigation supply to 40 farms.', 'en', 'Ujjain', 'Barnagar', 'resolved', 'high', 0, officerId, 'Agriculture', 'Crop, Irrigation & Inputs', 'Irrigation problems', 'farmer_relief', '["irrigation","canal"]', 0.87, 'Matched agriculture irrigation keywords', 0, '-2 days'],
+      ['MPG-2026-1008', citizenId, edIds.dId, edIds.cId, edIds.sId, 'सरकारी स्कूल में पेयजल व शौचालय मरम्मत', 'शासकीय उच्चतर माध्यमिक विद्यालय में शौचालय और पानी की टंकी की मरम्मत आवश्यक है।', 'hi', 'Sagar', 'Makronia', 'in_progress', 'medium', 0, officerId, 'Education', 'Schools & Scholarships', 'Government school infrastructure', 'education_infra', '["स्कूल","शौचालय"]', 0.84, 'Matched Hindi education keywords', 0, '-1 days'],
+      ['MPG-2026-1009', citizenId, pdsIds.dId, pdsIds.cId, pdsIds.sId, 'Fair price shop irregular timings in Rewa', 'Ration shop opening only 2 days a month causing long queues.', 'en', 'Rewa', 'Civil Lines', 'submitted', 'medium', 0, null, 'Public Distribution System', 'Ration & Fair Price Shops', 'Ration distribution', 'welfare_distribution', '["ration","shop"]', 0.85, 'Matched PDS ration distribution terms', 0, '-1 days'],
+      ['MPG-2026-1010', citizenId, wIds.dId, wIds.cId, wIds.sId, 'Low water pressure in Satna Ward 8', 'Morning water supply stops after 15 minutes due to valve leak.', 'en', 'Satna', 'Kolgawan', 'resolved', 'medium', 0, officerId, 'Water and Sanitation', 'Water Supply & Quality', 'Pipeline leakage', 'infrastructure_repair', '["water","leak"]', 0.88, 'Matched water supply & leak terms', 1, '0 days']
     ];
 
     demoComplaints.forEach((c) => insComp.run(...c));
@@ -432,7 +454,7 @@ export function seedDatabase() {
       'ai_hypothesis'
     );
 
-    insCluster.run(
+    const c2 = insCluster.run(
       'RC-IND-PWR-02',
       'Evening Transformer Overload in Vijay Nagar',
       'विजय नगर में शाम के समय ट्रांसफार्मर ओवरलोड',
@@ -448,14 +470,37 @@ export function seedDatabase() {
       'confirmed'
     );
 
-    db.prepare(`
+    insCluster.run(
+      'RC-IND-ROAD-03',
+      'Monsoon Drainage Erosion on AB Road',
+      'एबी रोड पर जलभराव से सड़क क्षति',
+      rIds.dId, 'Indore', rIds.cId,
+      7, 0.29, 'stable',
+      '7 complaints citing recurring potholes at Dewas Naka junction after patch repairs.',
+      'Stormwater drain blockage causes water pooling under bitumen layer.',
+      'Inadequate sub-base drainage causing premature asphalt stripping.',
+      'Overloaded heavy freight vehicles bypassing weighbridge.',
+      'medium',
+      'Inspect stormwater culvert gradient near Dewas Naka.',
+      'Clear blocked culvert and relay concrete-mastic junction apron.',
+      'under_investigation'
+    );
+
+    const insInt = db.prepare(`
       INSERT INTO interventions (cluster_id, title, description, department_id, district, assigned_officer_id, status, effectiveness_score, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `);
+    insInt.run(
       Number(c1.lastInsertRowid),
       'Kolar Road Pressure Valve & HDPE Replacement',
       'Scheduled preventive replacement of high-leakage segment.',
       wIds.dId, 'Bhopal', officerId, 'in_progress', 78.5, officerId
+    );
+    insInt.run(
+      Number(c2.lastInsertRowid),
+      'Vijay Nagar 400 kVA Transformer Upgrade',
+      'Load balancing and feeder upgrade completed for Sector B.',
+      eIds.dId, 'Indore', officerId, 'completed', 91.0, officerId
     );
   }
 }

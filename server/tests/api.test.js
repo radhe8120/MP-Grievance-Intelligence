@@ -74,3 +74,32 @@ test('RBAC: citizen cannot verify root-cause clusters, officer can', async () =>
   });
   assert.equal(forbidden.status, 403);
 });
+
+test('GET /api/intelligence/analytics returns trends, hotspots, categories, and filters', async () => {
+  const res = await fetch(`${baseUrl}/intelligence/analytics`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.ok(data.totals.total >= 10);
+  assert.ok(Array.isArray(data.trends) && data.trends.length > 0);
+  assert.ok(Array.isArray(data.hotspots) && data.hotspots.length >= 2);
+  assert.ok(Array.isArray(data.byCategory) && data.byCategory.length > 0);
+  assert.ok(Array.isArray(data.interventions) && data.interventions.length > 0);
+
+  const filtered = await fetch(`${baseUrl}/intelligence/analytics?district=Bhopal&days=7`);
+  assert.equal(filtered.status, 200);
+  const fData = await filtered.json();
+  assert.ok(fData.byDistrict.every((d) => d.district === 'Bhopal'));
+});
+
+test('GET /api/cms/announcements and /api/cms/faqs return public info', async () => {
+  const [annRes, faqRes] = await Promise.all([
+    fetch(`${baseUrl}/cms/announcements`),
+    fetch(`${baseUrl}/cms/faqs`)
+  ]);
+  assert.equal(annRes.status, 200);
+  assert.equal(faqRes.status, 200);
+  const ann = await annRes.json();
+  const faq = await faqRes.json();
+  assert.ok(ann.announcements.length >= 2);
+  assert.ok(faq.faqs.length >= 3);
+});
